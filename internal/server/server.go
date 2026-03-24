@@ -1,0 +1,88 @@
+package server
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"my-bill-book-backend/internal/common/response"
+	"my-bill-book-backend/internal/config"
+	"my-bill-book-backend/internal/handler"
+	"my-bill-book-backend/internal/service"
+
+	"github.com/gin-gonic/gin"
+	"gorm.io/gorm"
+)
+
+type Server struct {
+	httpServer *http.Server
+	config     config.Config
+}
+
+func New(cfg config.Config, db *gorm.DB) *Server {
+	router := gin.New()
+	registerMiddleware(router)
+	registerRoutes(router, cfg, db)
+
+	httpServer := &http.Server{
+		Addr:              fmt.Sprintf(":%s", cfg.App.Port),
+		Handler:           router,
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       time.Duration(cfg.App.ReadTimeoutSeconds) * time.Second,
+		WriteTimeout:      time.Duration(cfg.App.WriteTimeoutSeconds) * time.Second,
+	}
+
+	return &Server{
+		httpServer: httpServer,
+		config:     cfg,
+	}
+}
+
+func (s *Server) Run() error {
+	serverErrors := make(chan error, 1)
+	quit := make(chan os.Signal, 1)
+	signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM)
+
+	go func() {
+		serverErrors <- s.httpServer.ListenAndServe()
+	}()
+
+	select {
+	case err := <-serverErrors:
+		if err != nil && !errors.Is(err, http.ErrServerClosed) {
+			return err
+		}
+	case <-quit:
+	}
+
+	return s.Shutdown()
+}
+
+func (s *Server) Shutdown() error {
+	ctx, cancel := context.WithTimeout(
+		context.Background(),
+		time.Duration(s.config.App.ShutdownTimeoutSeconds)*time.Second,
+	)
+	defer cancel()
+
+	return s.httpServer.Shutdown(ctx)
+}
+
+func registerRoutes(router *gin.Engine, cfg config.Config, db *gorm.DB) {
+	healthService := service.NewHealthService(db, cfg.App)
+	healthHandler := handler.NewHealthHandler(healthService)
+
+	apiV1 := router.Group("/api/v1")
+	{
+		apiV1.GET("/health", healthHandler.GetHealth)
+	}
+
+	router.NoRoute(func(c *gin.Context) {
+		response.Error(c, http.StatusNotFound, "route not found", "")
+	})
+}

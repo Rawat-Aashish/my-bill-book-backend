@@ -1,0 +1,16 @@
+/.env
+/bin/
+/tmp/
+/coverage.out
+/uploads/*
+!/uploads/.gitkeep
+/migrations/*.sql.tmp
+/vendor/
+*.exe
+*.test
+*.out
+*.log
+.DS_Store
+Thumbs.db
+
+/project-info
