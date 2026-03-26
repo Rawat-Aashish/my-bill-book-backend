@@ -12,6 +12,7 @@ import (
 type Config struct {
 	App      AppConfig
 	Database DatabaseConfig
+	JWT      JWTConfig
 }
 
 type AppConfig struct {
@@ -31,6 +32,12 @@ type DatabaseConfig struct {
 	Password string
 	SSLMode  string
 	Timezone string
+}
+
+type JWTConfig struct {
+	Secret      string
+	Issuer      string
+	ExpiryHours int
 }
 
 func Load() (Config, error) {
@@ -54,6 +61,11 @@ func Load() (Config, error) {
 			SSLMode:  os.Getenv("DB_SSL_MODE"),
 			Timezone: os.Getenv("DB_TIMEZONE"),
 		},
+		JWT: JWTConfig{
+			Secret:      os.Getenv("JWT_SECRET"),
+			Issuer:      os.Getenv("JWT_ISSUER"),
+			ExpiryHours: parseIntEnv("JWT_EXPIRY_HOURS"),
+		},
 	}
 
 	if err := cfg.Validate(); err != nil {
@@ -75,6 +87,8 @@ func (c Config) Validate() error {
 		"DB_PASSWORD": c.Database.Password,
 		"DB_SSL_MODE": c.Database.SSLMode,
 		"DB_TIMEZONE": c.Database.Timezone,
+		"JWT_SECRET":  c.JWT.Secret,
+		"JWT_ISSUER":  c.JWT.Issuer,
 	}
 
 	for key, value := range requiredValues {
@@ -91,6 +105,9 @@ func (c Config) Validate() error {
 	}
 	if c.App.ShutdownTimeoutSeconds <= 0 {
 		return errors.New("APP_SHUTDOWN_TIMEOUT_SECONDS must be greater than 0")
+	}
+	if c.JWT.ExpiryHours <= 0 {
+		return errors.New("JWT_EXPIRY_HOURS must be greater than 0")
 	}
 
 	return nil

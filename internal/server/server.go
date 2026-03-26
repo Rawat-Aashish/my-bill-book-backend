@@ -10,6 +10,7 @@ import (
 	"syscall"
 	"time"
 
+	"my-bill-book-backend/internal/common/middleware"
 	"my-bill-book-backend/internal/common/response"
 	"my-bill-book-backend/internal/config"
 	"my-bill-book-backend/internal/handler"
@@ -76,10 +77,19 @@ func (s *Server) Shutdown() error {
 func registerRoutes(router *gin.Engine, cfg config.Config, db *gorm.DB) {
 	healthService := service.NewHealthService(db, cfg.App)
 	healthHandler := handler.NewHealthHandler(healthService)
+	authService := service.NewAuthService(db, cfg.JWT)
+	authHandler := handler.NewAuthHandler(authService)
 
 	apiV1 := router.Group("/api/v1")
 	{
 		apiV1.GET("/health", healthHandler.GetHealth)
+
+		authGroup := apiV1.Group("/auth")
+		{
+			authGroup.POST("/signup", authHandler.Signup)
+			authGroup.POST("/login", authHandler.Login)
+			authGroup.POST("/logout", middleware.AuthMiddleware(authService), authHandler.Logout)
+		}
 	}
 
 	router.NoRoute(func(c *gin.Context) {
