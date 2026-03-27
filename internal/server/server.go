@@ -81,6 +81,8 @@ func registerRoutes(router *gin.Engine, cfg config.Config, db *gorm.DB) {
 	authHandler := handler.NewAuthHandler(authService)
 	menuService := service.NewMenuService(db)
 	menuHandler := handler.NewMenuHandler(menuService)
+	orderService := service.NewOrderService(db)
+	orderHandler := handler.NewOrderHandler(orderService)
 
 	apiV1 := router.Group("/api/v1")
 	{
@@ -101,6 +103,16 @@ func registerRoutes(router *gin.Engine, cfg config.Config, db *gorm.DB) {
 			menuGroup.GET("/:id", menuHandler.GetMenuItem)
 			menuGroup.PATCH("/:id", menuHandler.UpdateMenuItem)
 			menuGroup.DELETE("/:id", menuHandler.DeleteMenuItem)
+		}
+
+		orderGroup := apiV1.Group("/orders")
+		orderGroup.Use(middleware.AuthMiddleware(authService))
+		{
+			orderGroup.GET("", orderHandler.GetOrders)
+			orderGroup.POST("", orderHandler.CreateOrder)
+			orderGroup.GET("/:id", orderHandler.GetOrder)
+			orderGroup.PATCH("/:id", orderHandler.UpdateOrder)
+			orderGroup.POST("/:id/bill", orderHandler.BillOrder)
 		}
 	}
 

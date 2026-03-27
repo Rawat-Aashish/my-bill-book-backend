@@ -68,7 +68,7 @@ func (s *MenuService) GetMenuItems(userID uint, page int64, pageSize int64, cate
 
 	if normalizedSearch := strings.TrimSpace(search); normalizedSearch != "" {
 		likeValue := "%" + normalizedSearch + "%"
-		query = query.Where("(name ILIKE ? OR short_description ILIKE ?)", likeValue, likeValue)
+		query = query.Where("(category ILIKE ? OR name ILIKE ? OR short_description ILIKE ?)", likeValue, likeValue, likeValue)
 	}
 
 	var totalItems int64
