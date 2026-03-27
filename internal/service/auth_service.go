@@ -2,7 +2,6 @@ package service
 
 import (
 	"errors"
-	"fmt"
 	"net/mail"
 	"regexp"
 	"strings"
@@ -39,28 +38,28 @@ func NewAuthService(db *gorm.DB, cfg config.JWTConfig) *AuthService {
 	}
 }
 
-func (s *AuthService) Signup(request dto.SignupRequest) (dto.AuthResponse, map[string]string, error) {
+func (s *AuthService) Signup(request dto.SignupRequest) (dto.AuthResponse, string, error) {
 	normalizedEmail := strings.ToLower(strings.TrimSpace(request.Email))
 	normalizedBusinessName := strings.TrimSpace(request.BusinessName)
 	normalizedContactNumbers := normalizeContactNumbers(request.ContactNumbers)
 	request.ContactNumbers = normalizedContactNumbers
 
-	fieldErrors := validateSignupRequest(request, normalizedBusinessName, normalizedEmail)
-	if len(fieldErrors) > 0 {
-		return dto.AuthResponse{}, fieldErrors, nil
+	errorMessage := validateSignupRequest(request, normalizedBusinessName, normalizedEmail)
+	if errorMessage != "" {
+		return dto.AuthResponse{}, errorMessage, nil
 	}
 
 	existingUser, err := s.findUserByEmail(normalizedEmail)
 	if err != nil {
-		return dto.AuthResponse{}, nil, err
+		return dto.AuthResponse{}, "", err
 	}
 	if existingUser != nil {
-		return dto.AuthResponse{}, map[string]string{"email": "Email is already registered"}, nil
+		return dto.AuthResponse{}, "Email is already registered", nil
 	}
 
 	passwordHash, err := bcrypt.GenerateFromPassword([]byte(request.Password), bcrypt.DefaultCost)
 	if err != nil {
-		return dto.AuthResponse{}, nil, err
+		return dto.AuthResponse{}, "", err
 	}
 
 	user := model.User{
@@ -76,37 +75,37 @@ func (s *AuthService) Signup(request dto.SignupRequest) (dto.AuthResponse, map[s
 
 	response, err := s.createUserTokenResponse(&user)
 	if err != nil {
-		return dto.AuthResponse{}, nil, err
+		return dto.AuthResponse{}, "", err
 	}
 
-	return response, nil, nil
+	return response, "", nil
 }
 
-func (s *AuthService) Login(request dto.LoginRequest) (dto.AuthResponse, map[string]string, error) {
+func (s *AuthService) Login(request dto.LoginRequest) (dto.AuthResponse, string, error) {
 	normalizedEmail := strings.ToLower(strings.TrimSpace(request.Email))
-	fieldErrors := validateLoginRequest(request, normalizedEmail)
-	if len(fieldErrors) > 0 {
-		return dto.AuthResponse{}, fieldErrors, nil
+	errorMessage := validateLoginRequest(request, normalizedEmail)
+	if errorMessage != "" {
+		return dto.AuthResponse{}, errorMessage, nil
 	}
 
 	user, err := s.findUserByEmail(normalizedEmail)
 	if err != nil {
-		return dto.AuthResponse{}, nil, err
+		return dto.AuthResponse{}, "", err
 	}
 	if user == nil {
-		return dto.AuthResponse{}, nil, commonerrors.ErrInvalidCredentials
+		return dto.AuthResponse{}, "", commonerrors.ErrInvalidCredentials
 	}
 
 	if err := bcrypt.CompareHashAndPassword([]byte(user.Password), []byte(request.Password)); err != nil {
-		return dto.AuthResponse{}, nil, commonerrors.ErrInvalidCredentials
+		return dto.AuthResponse{}, "", commonerrors.ErrInvalidCredentials
 	}
 
 	response, err := s.createTokenForUser(user)
 	if err != nil {
-		return dto.AuthResponse{}, nil, err
+		return dto.AuthResponse{}, "", err
 	}
 
-	return response, nil, nil
+	return response, "", nil
 }
 
 func (s *AuthService) Logout(tokenID string) error {
@@ -215,58 +214,58 @@ func (s *AuthService) findUserByEmail(email string) (*model.User, error) {
 	return &user, nil
 }
 
-func validateSignupRequest(request dto.SignupRequest, businessName string, email string) map[string]string {
-	fieldErrors := make(map[string]string)
+func validateSignupRequest(request dto.SignupRequest, businessName string, email string) string {
+	errorMessage := ""
 
 	if businessName == "" {
-		fieldErrors["businessName"] = "Business name is required"
+		return "Business name is required"
 	} else {
 		if len(businessName) > 255 {
-			fieldErrors["businessName"] = "Business name must be 255 characters or fewer"
+			return "Business name must be 255 characters or fewer"
 		} else if !businessNameRegex.MatchString(businessName) {
-			fieldErrors["businessName"] = "Business name may contain only letters, numbers, and spaces"
+			return "Business name may contain only letters, numbers, and spaces"
 		}
 	}
 
 	if email == "" {
-		fieldErrors["email"] = "Email is required"
+		return "Email is required"
 	} else if _, err := mail.ParseAddress(email); err != nil {
-		fieldErrors["email"] = "Email must be valid"
+		return "Email is invalid"
 	}
 
 	if request.Password == "" {
-		fieldErrors["password"] = "Password is required"
+		return "Password is required"
 	} else if passwordError := validatePassword(request.Password); passwordError != "" {
-		fieldErrors["password"] = passwordError
+		return passwordError
 	}
 
 	if len(request.ContactNumbers) == 0 || len(request.ContactNumbers) > 2 {
-		fieldErrors["contactNumbers"] = "Provide atleast 1 or max 2 contact numbers"
+		return "Provide at least 1 and at most 2 contact numbers"
 	} else {
-		for index, number := range request.ContactNumbers {
+		for _, number := range request.ContactNumbers {
 			if !phoneRegex.MatchString(strings.TrimSpace(number)) {
-				fieldErrors[fmt.Sprintf("contactNumbers.%d", index)] = "Contact number must be in 91XXXXXXXXXX format"
+				return "Contact number must be in 91XXXXXXXXXX format"
 			}
 		}
 	}
 
-	return fieldErrors
+	return errorMessage
 }
 
-func validateLoginRequest(request dto.LoginRequest, email string) map[string]string {
-	fieldErrors := make(map[string]string)
+func validateLoginRequest(request dto.LoginRequest, email string) string {
+	errorMessage := ""
 
 	if email == "" {
-		fieldErrors["email"] = "Email is required"
+		return "Email is required"
 	} else if _, err := mail.ParseAddress(email); err != nil {
-		fieldErrors["email"] = "Email must be valid"
+		return "Email is invalid"
 	}
 
 	if strings.TrimSpace(request.Password) == "" {
-		fieldErrors["password"] = "Password is required"
+		return "Password is required"
 	}
 
-	return fieldErrors
+	return errorMessage
 }
 
 func validatePassword(password string) string {

@@ -20,5 +20,5 @@ func NewHealthHandler(healthService *service.HealthService) *HealthHandler {
 }
 
 func (h *HealthHandler) GetHealth(c *gin.Context) {
-	response.Success(c, http.StatusOK, "health check successful", h.healthService.GetStatus())
+	response.Success(c, http.StatusOK, "Health check successful", h.healthService.GetStatus())
 }

@@ -20,14 +20,14 @@ func AuthMiddleware(authService *service.AuthService) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		authHeader := c.GetHeader("Authorization")
 		if authHeader == "" {
-			response.Error(c, http.StatusUnauthorized, "authorization failed", "authorization header is required")
+			response.Error(c, http.StatusUnauthorized, "Authorization header is required")
 			c.Abort()
 			return
 		}
 
 		parts := strings.SplitN(authHeader, " ", 2)
 		if len(parts) != 2 || !strings.EqualFold(parts[0], "Bearer") || strings.TrimSpace(parts[1]) == "" {
-			response.Error(c, http.StatusUnauthorized, "authorization failed", "authorization header must be Bearer token")
+			response.Error(c, http.StatusUnauthorized, "Authorization header must be in Bearer token format")
 			c.Abort()
 			return
 		}
@@ -39,7 +39,11 @@ func AuthMiddleware(authService *service.AuthService) gin.HandlerFunc {
 				status = http.StatusInternalServerError
 			}
 
-			response.Error(c, status, "authorization failed", err.Error())
+			if status == http.StatusInternalServerError {
+				response.Error(c, status, "Authorization failed")
+			} else {
+				response.Error(c, status, "Unauthorized")
+			}
 			c.Abort()
 			return
 		}

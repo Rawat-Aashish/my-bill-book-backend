@@ -16,7 +16,6 @@ func ErrorHandler() gin.HandlerFunc {
 			return
 		}
 
-		lastError := c.Errors.Last()
-		response.Error(c, http.StatusInternalServerError, "request failed", lastError.Error())
+		response.Error(c, http.StatusInternalServerError, "Request failed")
 	}
 }

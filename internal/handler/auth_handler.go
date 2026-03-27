@@ -24,72 +24,70 @@ func NewAuthHandler(authService *service.AuthService) *AuthHandler {
 func (h *AuthHandler) Signup(c *gin.Context) {
 	var request dto.SignupRequest
 	if err := c.ShouldBindJSON(&request); err != nil {
-		response.Error(c, http.StatusBadRequest, "invalid request body", err.Error())
+		response.Error(c, http.StatusBadRequest, "Invalid request body")
 		return
 	}
 
-	authResponse, fieldErrors, err := h.authService.Signup(request)
+	authResponse, errorMessage, err := h.authService.Signup(request)
 	if err != nil {
-		response.Error(c, http.StatusInternalServerError, "failed to create account", err.Error())
+		response.Error(c, http.StatusInternalServerError, "Signup failed")
 		return
 	}
-	if len(fieldErrors) > 0 {
-		response.ValidationError(c, http.StatusBadRequest, "validation failed", fieldErrors)
+	if len(errorMessage) > 0 {
+		response.Error(c, http.StatusBadRequest, errorMessage)
 		return
 	}
 
-	response.Success(c, http.StatusCreated, "signup successful", authResponse)
+	response.Success(c, http.StatusCreated, "Signup successful", authResponse)
 }
 
 func (h *AuthHandler) Login(c *gin.Context) {
 	var request dto.LoginRequest
 	if err := c.ShouldBindJSON(&request); err != nil {
-		response.Error(c, http.StatusBadRequest, "invalid request body", err.Error())
+		response.Error(c, http.StatusBadRequest, "Invalid request body")
 		return
 	}
 
-	authResponse, fieldErrors, err := h.authService.Login(request)
+	authResponse, errorMessage, err := h.authService.Login(request)
 	if err != nil {
 		if err == commonerrors.ErrInvalidCredentials {
-			response.Error(c, http.StatusUnauthorized, "login failed", err.Error())
+			response.Error(c, http.StatusUnauthorized, "Invalid credentials")
 			return
 		}
 
-		response.Error(c, http.StatusInternalServerError, "failed to login", err.Error())
+		response.Error(c, http.StatusInternalServerError, "Login failed")
 		return
 	}
-	if len(fieldErrors) > 0 {
-		response.ValidationError(c, http.StatusBadRequest, "validation failed", fieldErrors)
+	if errorMessage != "" {
+		response.Error(c, http.StatusBadRequest, errorMessage)
 		return
 	}
 
-	response.Success(c, http.StatusOK, "login successful", authResponse)
+	response.Success(c, http.StatusOK, "Login successful", authResponse)
 }
 
 func (h *AuthHandler) Logout(c *gin.Context) {
 	tokenIDValue, exists := c.Get("token_id")
 	if !exists {
-		response.Error(c, http.StatusUnauthorized, "logout failed", "missing token context")
+		response.Error(c, http.StatusUnauthorized, "Unauthorized")
 		return
 	}
 
 	tokenID, ok := tokenIDValue.(string)
 	if !ok || tokenID == "" {
-		response.Error(c, http.StatusUnauthorized, "logout failed", "invalid token context")
+		response.Error(c, http.StatusUnauthorized, "Unauthorized")
 		return
 	}
 
 	if err := h.authService.Logout(tokenID); err != nil {
 		if err == commonerrors.ErrTokenNotFound || err == commonerrors.ErrInvalidToken {
-			response.Error(c, http.StatusUnauthorized, "logout failed", err.Error())
+			response.Error(c, http.StatusUnauthorized, "Unauthorized")
 			return
 		}
 
-		response.Error(c, http.StatusInternalServerError, "failed to logout", err.Error())
+		response.Error(c, http.StatusInternalServerError, "Logout failed")
 		return
 	}
 
-	response.Success(c, http.StatusOK, "logout successful", dto.LogoutResponse{
-		Message: "Current token has been revoked",
-	})
+	response.Success(c, http.StatusOK, "Logout successful", nil)
 }

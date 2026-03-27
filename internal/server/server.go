@@ -93,6 +93,6 @@ func registerRoutes(router *gin.Engine, cfg config.Config, db *gorm.DB) {
 	}
 
 	router.NoRoute(func(c *gin.Context) {
-		response.Error(c, http.StatusNotFound, "route not found", "")
+		response.Error(c, http.StatusNotFound, "Route not found")
 	})
 }
