@@ -79,6 +79,8 @@ func registerRoutes(router *gin.Engine, cfg config.Config, db *gorm.DB) {
 	healthHandler := handler.NewHealthHandler(healthService)
 	authService := service.NewAuthService(db, cfg.JWT)
 	authHandler := handler.NewAuthHandler(authService)
+	menuService := service.NewMenuService(db)
+	menuHandler := handler.NewMenuHandler(menuService)
 
 	apiV1 := router.Group("/api/v1")
 	{
@@ -89,6 +91,16 @@ func registerRoutes(router *gin.Engine, cfg config.Config, db *gorm.DB) {
 			authGroup.POST("/signup", authHandler.Signup)
 			authGroup.POST("/login", authHandler.Login)
 			authGroup.POST("/logout", middleware.AuthMiddleware(authService), authHandler.Logout)
+		}
+
+		menuGroup := apiV1.Group("/menu-items")
+		menuGroup.Use(middleware.AuthMiddleware(authService))
+		{
+			menuGroup.GET("", menuHandler.GetMenuItems)
+			menuGroup.POST("", menuHandler.CreateMenuItem)
+			menuGroup.GET("/:id", menuHandler.GetMenuItem)
+			menuGroup.PATCH("/:id", menuHandler.UpdateMenuItem)
+			menuGroup.DELETE("/:id", menuHandler.DeleteMenuItem)
 		}
 	}
 
