@@ -83,6 +83,8 @@ func registerRoutes(router *gin.Engine, cfg config.Config, db *gorm.DB) {
 	menuHandler := handler.NewMenuHandler(menuService)
 	orderService := service.NewOrderService(db)
 	orderHandler := handler.NewOrderHandler(orderService)
+	dashboardService := service.NewDashboardService(db)
+	dashboardHandler := handler.NewDashboardHandler(dashboardService)
 
 	apiV1 := router.Group("/api/v1")
 	{
@@ -113,6 +115,12 @@ func registerRoutes(router *gin.Engine, cfg config.Config, db *gorm.DB) {
 			orderGroup.GET("/:id", orderHandler.GetOrder)
 			orderGroup.PATCH("/:id", orderHandler.UpdateOrder)
 			orderGroup.POST("/:id/bill", orderHandler.BillOrder)
+		}
+
+		dashboardGroup := apiV1.Group("/dashboard")
+		dashboardGroup.Use(middleware.AuthMiddleware(authService))
+		{
+			dashboardGroup.GET("/analytics", dashboardHandler.GetAnalytics)
 		}
 	}
 
