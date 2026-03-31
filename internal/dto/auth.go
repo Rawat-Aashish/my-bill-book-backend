@@ -19,12 +19,12 @@ type LogoutResponse struct {
 }
 
 type AuthUserResponse struct {
-	ID            uint    `json:"id"`
-	BusinessName  string  `json:"business_name"`
-	Email         string  `json:"email"`
-	PhoneNumber1  string  `json:"phone_number_1"`
-	PhoneNumber2  *string `json:"phone_number_2,omitempty"`
-	BusinessImage *string `json:"img_path,omitempty"`
+	ID           uint    `json:"id"`
+	BusinessName string  `json:"business_name"`
+	Email        string  `json:"email"`
+	PhoneNumber1 string  `json:"phone_number_1"`
+	PhoneNumber2 *string `json:"phone_number_2,omitempty"`
+	ImageURL     *string `json:"image_url,omitempty"`
 }
 
 type AuthResponse struct {

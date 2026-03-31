@@ -2,6 +2,8 @@ package service
 
 import (
 	"errors"
+	"fmt"
+	"mime/multipart"
 	"net/mail"
 	"regexp"
 	"strings"
@@ -12,6 +14,7 @@ import (
 	"my-bill-book-backend/internal/config"
 	"my-bill-book-backend/internal/dto"
 	"my-bill-book-backend/internal/model"
+	"my-bill-book-backend/internal/storage"
 
 	"github.com/google/uuid"
 	"golang.org/x/crypto/bcrypt"
@@ -27,14 +30,16 @@ var (
 )
 
 type AuthService struct {
-	db  *gorm.DB
-	cfg config.JWTConfig
+	db      *gorm.DB
+	cfg     config.JWTConfig
+	storage *storage.LocalStorageService
 }
 
-func NewAuthService(db *gorm.DB, cfg config.JWTConfig) *AuthService {
+func NewAuthService(db *gorm.DB, cfg config.JWTConfig, storageService *storage.LocalStorageService) *AuthService {
 	return &AuthService{
-		db:  db,
-		cfg: cfg,
+		db:      db,
+		cfg:     cfg,
+		storage: storageService,
 	}
 }
 
@@ -191,14 +196,54 @@ func (s *AuthService) createTokenForUser(user *model.User) (dto.AuthResponse, er
 		Token:     tokenData.Token,
 		ExpiresAt: tokenData.ExpiresAt,
 		User: dto.AuthUserResponse{
-			ID:            user.ID,
-			BusinessName:  user.BusinessName,
-			Email:         user.Email,
-			PhoneNumber1:  user.PhoneNumber1,
-			PhoneNumber2:  user.PhoneNumber2,
-			BusinessImage: user.ImageURL,
+			ID:           user.ID,
+			BusinessName: user.BusinessName,
+			Email:        user.Email,
+			PhoneNumber1: user.PhoneNumber1,
+			PhoneNumber2: user.PhoneNumber2,
+			ImageURL:     user.ImageURL,
 		},
 	}, nil
+}
+
+func (s *AuthService) UploadBusinessImage(userID uint, fileHeader *multipart.FileHeader) (dto.AuthUserResponse, string, error) {
+	if message := s.storage.ValidateImageHeader(fileHeader); message != "" {
+		return dto.AuthUserResponse{}, message, nil
+	}
+
+	var user model.User
+	if err := s.db.Where("id = ?", userID).First(&user).Error; err != nil {
+		return dto.AuthUserResponse{}, "", err
+	}
+
+	directory := fmt.Sprintf("businesses/%d", userID)
+	relativeURL, err := s.storage.SaveImage(fileHeader, directory, storage.UniquePrefix("business"))
+	if err != nil {
+		return dto.AuthUserResponse{}, "", err
+	}
+
+	oldImageURL := user.ImageURL
+	now := time.Now().UTC()
+	if err := s.db.Model(&user).Updates(map[string]interface{}{
+		"image_url":  relativeURL,
+		"updated_at": now,
+	}).Error; err != nil {
+		_ = s.storage.DeleteFile(relativeURL)
+		return dto.AuthUserResponse{}, "", err
+	}
+
+	if oldImageURL != nil {
+		_ = s.storage.DeleteFile(*oldImageURL)
+	}
+
+	return dto.AuthUserResponse{
+		ID:           user.ID,
+		BusinessName: user.BusinessName,
+		Email:        user.Email,
+		PhoneNumber1: user.PhoneNumber1,
+		PhoneNumber2: user.PhoneNumber2,
+		ImageURL:     &relativeURL,
+	}, "", nil
 }
 
 func (s *AuthService) findUserByEmail(email string) (*model.User, error) {

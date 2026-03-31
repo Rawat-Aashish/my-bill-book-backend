@@ -2,23 +2,30 @@ package service
 
 import (
 	"errors"
+	"fmt"
 	"math"
+	"mime/multipart"
 	"strings"
 	"time"
 
 	commonerrors "my-bill-book-backend/internal/common/errors"
 	"my-bill-book-backend/internal/dto"
 	"my-bill-book-backend/internal/model"
+	"my-bill-book-backend/internal/storage"
 
 	"gorm.io/gorm"
 )
 
 type MenuService struct {
-	db *gorm.DB
+	db      *gorm.DB
+	storage *storage.LocalStorageService
 }
 
-func NewMenuService(db *gorm.DB) *MenuService {
-	return &MenuService{db: db}
+func NewMenuService(db *gorm.DB, storageService *storage.LocalStorageService) *MenuService {
+	return &MenuService{
+		db:      db,
+		storage: storageService,
+	}
 }
 
 func (s *MenuService) CreateMenuItem(userID uint, request dto.CreateMenuItemRequest) (dto.MenuItemResponse, string, error) {
@@ -186,10 +193,29 @@ func (s *MenuService) DeleteMenuItem(userID uint, menuItemID uint) error {
 	}
 
 	now := time.Now().UTC()
-	return s.db.Model(&product).Updates(map[string]interface{}{
-		"updated_at": now,
-		"deleted_at": now,
-	}).Error
+	return s.db.Transaction(func(tx *gorm.DB) error {
+		var images []model.ProductImage
+		if err := tx.Where("product_id = ?", product.ID).Find(&images).Error; err != nil {
+			return err
+		}
+
+		if err := tx.Model(&product).Updates(map[string]interface{}{
+			"updated_at": now,
+			"deleted_at": now,
+		}).Error; err != nil {
+			return err
+		}
+
+		if err := tx.Where("product_id = ?", product.ID).Delete(&model.ProductImage{}).Error; err != nil {
+			return err
+		}
+
+		for _, image := range images {
+			_ = s.storage.DeleteFile(image.FileURL)
+		}
+
+		return nil
+	})
 }
 
 func (s *MenuService) findUserProduct(userID uint, menuItemID uint) (model.Product, error) {
@@ -213,9 +239,25 @@ func (s *MenuService) buildMenuResponses(products []model.Product) ([]dto.MenuIt
 		return nil, err
 	}
 
+	var images []model.ProductImage
+	if err := s.db.Where("product_id IN ?", productIDs).Order("\"order\" ASC, id ASC").Find(&images).Error; err != nil {
+		return nil, err
+	}
+
 	ingredientMap := make(map[uint][]string)
 	for _, ingredient := range ingredients {
 		ingredientMap[ingredient.ProductID] = append(ingredientMap[ingredient.ProductID], ingredient.Name)
+	}
+
+	imageMap := make(map[uint][]dto.ProductImageResponse)
+	for _, image := range images {
+		imageMap[image.ProductID] = append(imageMap[image.ProductID], dto.ProductImageResponse{
+			ID:        image.ID,
+			FileURL:   image.FileURL,
+			Order:     image.Order,
+			CreatedAt: image.CreatedAt,
+			UpdatedAt: image.UpdatedAt,
+		})
 	}
 
 	responses := make([]dto.MenuItemResponse, 0, len(products))
@@ -227,6 +269,7 @@ func (s *MenuService) buildMenuResponses(products []model.Product) ([]dto.MenuIt
 			ShortDescription: product.ShortDescription,
 			Price:            product.Price,
 			Ingredients:      ingredientMap[product.ID],
+			Images:           imageMap[product.ID],
 			CreatedAt:        product.CreatedAt,
 			UpdatedAt:        product.UpdatedAt,
 		})
@@ -348,4 +391,241 @@ func dereferenceString(value *string) string {
 	}
 
 	return *value
+}
+
+func (s *MenuService) UploadProductImages(userID uint, productID uint, fileHeaders []*multipart.FileHeader) ([]dto.ProductImageResponse, string, error) {
+	product, err := s.findUserProduct(userID, productID)
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, "", commonerrors.ErrMenuItemNotFound
+		}
+		return nil, "", err
+	}
+
+	if len(fileHeaders) == 0 {
+		return nil, "At least one image is required", nil
+	}
+
+	for _, fileHeader := range fileHeaders {
+		if message := s.storage.ValidateImageHeader(fileHeader); message != "" {
+			return nil, message, nil
+		}
+	}
+
+	existingImages, err := s.getProductImages(product.ID)
+	if err != nil {
+		return nil, "", err
+	}
+	if len(existingImages)+len(fileHeaders) > 5 {
+		return nil, "A product can have at most 5 images", nil
+	}
+
+	now := time.Now().UTC()
+	createdImages := make([]model.ProductImage, 0, len(fileHeaders))
+	savedPaths := make([]string, 0, len(fileHeaders))
+	nextOrder := len(existingImages) + 1
+
+	err = s.db.Transaction(func(tx *gorm.DB) error {
+		for _, fileHeader := range fileHeaders {
+			directory := fmt.Sprintf("products/%d", product.ID)
+			relativeURL, saveErr := s.storage.SaveImage(fileHeader, directory, storage.UniquePrefix("product"))
+			if saveErr != nil {
+				return saveErr
+			}
+			savedPaths = append(savedPaths, relativeURL)
+
+			image := model.ProductImage{
+				ProductID: product.ID,
+				FileURL:   relativeURL,
+				Order:     nextOrder,
+				CreatedAt: &now,
+				UpdatedAt: &now,
+			}
+			if err := tx.Create(&image).Error; err != nil {
+				return err
+			}
+
+			createdImages = append(createdImages, image)
+			nextOrder++
+		}
+
+		return nil
+	})
+	if err != nil {
+		for _, savedPath := range savedPaths {
+			_ = s.storage.DeleteFile(savedPath)
+		}
+		return nil, "", err
+	}
+
+	return buildProductImageResponses(createdImages), "", nil
+}
+
+func (s *MenuService) GetProductImages(userID uint, productID uint) ([]dto.ProductImageResponse, string, error) {
+	if _, err := s.findUserProduct(userID, productID); err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, "", commonerrors.ErrMenuItemNotFound
+		}
+		return nil, "", err
+	}
+
+	images, err := s.getProductImages(productID)
+	if err != nil {
+		return nil, "", err
+	}
+
+	return buildProductImageResponses(images), "", nil
+}
+
+func (s *MenuService) ReorderProductImages(userID uint, productID uint, request dto.ReorderProductImagesRequest) ([]dto.ProductImageResponse, string, error) {
+	if _, err := s.findUserProduct(userID, productID); err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, "", commonerrors.ErrMenuItemNotFound
+		}
+		return nil, "", err
+	}
+
+	if len(request.ImageIDs) == 0 {
+		return nil, "Image ids are required", nil
+	}
+
+	images, err := s.getProductImages(productID)
+	if err != nil {
+		return nil, "", err
+	}
+	if len(images) == 0 {
+		return nil, "No images found for this menu item", nil
+	}
+	if len(request.ImageIDs) != len(images) {
+		return nil, "All existing image ids must be provided", nil
+	}
+
+	imageMap := make(map[uint]model.ProductImage, len(images))
+	for _, image := range images {
+		imageMap[image.ID] = image
+	}
+
+	seen := make(map[uint]bool, len(request.ImageIDs))
+	for _, imageID := range request.ImageIDs {
+		if _, ok := imageMap[imageID]; !ok {
+			return nil, "Image ids are invalid", nil
+		}
+		if seen[imageID] {
+			return nil, "Image ids must be unique", nil
+		}
+		seen[imageID] = true
+	}
+
+	now := time.Now().UTC()
+	err = s.db.Transaction(func(tx *gorm.DB) error {
+		for index, imageID := range request.ImageIDs {
+			if err := tx.Model(&model.ProductImage{}).
+				Where("id = ? AND product_id = ?", imageID, productID).
+				Updates(map[string]interface{}{
+					"order":      index + 1,
+					"updated_at": now,
+				}).Error; err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, "", err
+	}
+
+	reorderedImages, err := s.getProductImages(productID)
+	if err != nil {
+		return nil, "", err
+	}
+
+	return buildProductImageResponses(reorderedImages), "", nil
+}
+
+func (s *MenuService) DeleteProductImage(userID uint, productID uint, imageID uint) string {
+	product, err := s.findUserProduct(userID, productID)
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return "menu_item_not_found"
+		}
+		return "delete_failed"
+	}
+
+	images, err := s.getProductImages(product.ID)
+	if err != nil {
+		return "delete_failed"
+	}
+
+	var targetImage *model.ProductImage
+	for index := range images {
+		if images[index].ID == imageID {
+			targetImage = &images[index]
+			break
+		}
+	}
+	if targetImage == nil {
+		return "image_not_found"
+	}
+	if len(images) <= 1 {
+		return "at_least_one_image_required"
+	}
+
+	now := time.Now().UTC()
+	if err := s.db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Model(&model.ProductImage{}).
+			Where("id = ? AND product_id = ?", imageID, product.ID).
+			Updates(map[string]interface{}{
+				"updated_at": now,
+				"deleted_at": now,
+			}).Error; err != nil {
+			return err
+		}
+
+		var remainingImages []model.ProductImage
+		if err := tx.Where("product_id = ?", product.ID).Order("\"order\" ASC, id ASC").Find(&remainingImages).Error; err != nil {
+			return err
+		}
+
+		for index, image := range remainingImages {
+			if err := tx.Model(&model.ProductImage{}).
+				Where("id = ?", image.ID).
+				Updates(map[string]interface{}{
+					"order":      index + 1,
+					"updated_at": now,
+				}).Error; err != nil {
+				return err
+			}
+		}
+
+		return nil
+	}); err != nil {
+		return "delete_failed"
+	}
+
+	if err := s.storage.DeleteFile(targetImage.FileURL); err != nil {
+		return "delete_failed"
+	}
+
+	return ""
+}
+
+func (s *MenuService) getProductImages(productID uint) ([]model.ProductImage, error) {
+	var images []model.ProductImage
+	err := s.db.Where("product_id = ?", productID).Order("\"order\" ASC, id ASC").Find(&images).Error
+	return images, err
+}
+
+func buildProductImageResponses(images []model.ProductImage) []dto.ProductImageResponse {
+	responses := make([]dto.ProductImageResponse, 0, len(images))
+	for _, image := range images {
+		responses = append(responses, dto.ProductImageResponse{
+			ID:        image.ID,
+			FileURL:   image.FileURL,
+			Order:     image.Order,
+			CreatedAt: image.CreatedAt,
+			UpdatedAt: image.UpdatedAt,
+		})
+	}
+
+	return responses
 }

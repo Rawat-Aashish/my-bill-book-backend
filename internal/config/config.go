@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"strconv"
+	"strings"
 
 	"github.com/joho/godotenv"
 )
@@ -13,6 +14,7 @@ type Config struct {
 	App      AppConfig
 	Database DatabaseConfig
 	JWT      JWTConfig
+	Upload   UploadConfig
 }
 
 type AppConfig struct {
@@ -38,6 +40,13 @@ type JWTConfig struct {
 	Secret      string
 	Issuer      string
 	ExpiryHours int
+}
+
+type UploadConfig struct {
+	RootDirectory     string
+	PublicURLPrefix   string
+	MaxFileSizeMB     int
+	AllowedExtensions []string
 }
 
 func Load() (Config, error) {
@@ -66,6 +75,12 @@ func Load() (Config, error) {
 			Issuer:      os.Getenv("JWT_ISSUER"),
 			ExpiryHours: parseIntEnv("JWT_EXPIRY_HOURS"),
 		},
+		Upload: UploadConfig{
+			RootDirectory:     os.Getenv("UPLOAD_ROOT_DIRECTORY"),
+			PublicURLPrefix:   os.Getenv("UPLOAD_PUBLIC_URL_PREFIX"),
+			MaxFileSizeMB:     parseIntEnv("UPLOAD_MAX_FILE_SIZE_MB"),
+			AllowedExtensions: parseCSVEnv("UPLOAD_ALLOWED_EXTENSIONS"),
+		},
 	}
 
 	if err := cfg.Validate(); err != nil {
@@ -77,18 +92,20 @@ func Load() (Config, error) {
 
 func (c Config) Validate() error {
 	requiredValues := map[string]string{
-		"APP_NAME":    c.App.Name,
-		"APP_ENV":     c.App.Environment,
-		"APP_PORT":    c.App.Port,
-		"DB_HOST":     c.Database.Host,
-		"DB_PORT":     c.Database.Port,
-		"DB_NAME":     c.Database.Name,
-		"DB_USER":     c.Database.User,
-		"DB_PASSWORD": c.Database.Password,
-		"DB_SSL_MODE": c.Database.SSLMode,
-		"DB_TIMEZONE": c.Database.Timezone,
-		"JWT_SECRET":  c.JWT.Secret,
-		"JWT_ISSUER":  c.JWT.Issuer,
+		"APP_NAME":                 c.App.Name,
+		"APP_ENV":                  c.App.Environment,
+		"APP_PORT":                 c.App.Port,
+		"DB_HOST":                  c.Database.Host,
+		"DB_PORT":                  c.Database.Port,
+		"DB_NAME":                  c.Database.Name,
+		"DB_USER":                  c.Database.User,
+		"DB_PASSWORD":              c.Database.Password,
+		"DB_SSL_MODE":              c.Database.SSLMode,
+		"DB_TIMEZONE":              c.Database.Timezone,
+		"JWT_SECRET":               c.JWT.Secret,
+		"JWT_ISSUER":               c.JWT.Issuer,
+		"UPLOAD_ROOT_DIRECTORY":    c.Upload.RootDirectory,
+		"UPLOAD_PUBLIC_URL_PREFIX": c.Upload.PublicURLPrefix,
 	}
 
 	for key, value := range requiredValues {
@@ -109,6 +126,12 @@ func (c Config) Validate() error {
 	if c.JWT.ExpiryHours <= 0 {
 		return errors.New("JWT_EXPIRY_HOURS must be greater than 0")
 	}
+	if c.Upload.MaxFileSizeMB <= 0 {
+		return errors.New("UPLOAD_MAX_FILE_SIZE_MB must be greater than 0")
+	}
+	if len(c.Upload.AllowedExtensions) == 0 {
+		return errors.New("UPLOAD_ALLOWED_EXTENSIONS is required")
+	}
 
 	return nil
 }
@@ -125,4 +148,22 @@ func parseIntEnv(key string) int {
 	}
 
 	return number
+}
+
+func parseCSVEnv(key string) []string {
+	value := strings.TrimSpace(os.Getenv(key))
+	if value == "" {
+		return nil
+	}
+
+	parts := strings.Split(value, ",")
+	result := make([]string, 0, len(parts))
+	for _, part := range parts {
+		trimmed := strings.TrimSpace(part)
+		if trimmed != "" {
+			result = append(result, trimmed)
+		}
+	}
+
+	return result
 }

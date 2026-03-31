@@ -177,6 +177,144 @@ func (h *MenuHandler) DeleteMenuItem(c *gin.Context) {
 	response.Success(c, http.StatusOK, "Menu item deleted successfully", nil)
 }
 
+func (h *MenuHandler) UploadProductImages(c *gin.Context) {
+	userID, ok := getUserIDFromContext(c)
+	if !ok {
+		response.Error(c, http.StatusUnauthorized, "Unauthorized")
+		return
+	}
+
+	menuItemID, err := parsePathUint(c.Param("id"))
+	if err != nil {
+		response.Error(c, http.StatusBadRequest, "Menu item id is invalid")
+		return
+	}
+
+	form, err := c.MultipartForm()
+	if err != nil {
+		response.Error(c, http.StatusBadRequest, "Invalid request body")
+		return
+	}
+
+	fileHeaders := form.File["images"]
+	if len(fileHeaders) == 0 {
+		response.Error(c, http.StatusBadRequest, "At least one image is required")
+		return
+	}
+
+	images, message, serviceErr := h.menuService.UploadProductImages(userID, menuItemID, fileHeaders)
+	if serviceErr != nil {
+		if serviceErr == commonerrors.ErrMenuItemNotFound {
+			response.Error(c, http.StatusNotFound, "Menu item not found")
+			return
+		}
+		response.Error(c, http.StatusInternalServerError, "Product image upload failed")
+		return
+	}
+	if message != "" {
+		response.Error(c, http.StatusBadRequest, message)
+		return
+	}
+
+	response.Success(c, http.StatusCreated, "Product images uploaded successfully", images)
+}
+
+func (h *MenuHandler) GetProductImages(c *gin.Context) {
+	userID, ok := getUserIDFromContext(c)
+	if !ok {
+		response.Error(c, http.StatusUnauthorized, "Unauthorized")
+		return
+	}
+
+	menuItemID, err := parsePathUint(c.Param("id"))
+	if err != nil {
+		response.Error(c, http.StatusBadRequest, "Menu item id is invalid")
+		return
+	}
+
+	images, _, serviceErr := h.menuService.GetProductImages(userID, menuItemID)
+	if serviceErr != nil {
+		if serviceErr == commonerrors.ErrMenuItemNotFound {
+			response.Error(c, http.StatusNotFound, "Menu item not found")
+			return
+		}
+		response.Error(c, http.StatusInternalServerError, "Product images fetch failed")
+		return
+	}
+
+	response.Success(c, http.StatusOK, "Product images fetched successfully", images)
+}
+
+func (h *MenuHandler) ReorderProductImages(c *gin.Context) {
+	userID, ok := getUserIDFromContext(c)
+	if !ok {
+		response.Error(c, http.StatusUnauthorized, "Unauthorized")
+		return
+	}
+
+	menuItemID, err := parsePathUint(c.Param("id"))
+	if err != nil {
+		response.Error(c, http.StatusBadRequest, "Menu item id is invalid")
+		return
+	}
+
+	var request dto.ReorderProductImagesRequest
+	if err := c.ShouldBindJSON(&request); err != nil {
+		response.Error(c, http.StatusBadRequest, "Invalid request body")
+		return
+	}
+
+	images, message, serviceErr := h.menuService.ReorderProductImages(userID, menuItemID, request)
+	if serviceErr != nil {
+		if serviceErr == commonerrors.ErrMenuItemNotFound {
+			response.Error(c, http.StatusNotFound, "Menu item not found")
+			return
+		}
+		response.Error(c, http.StatusInternalServerError, "Product image reorder failed")
+		return
+	}
+	if message != "" {
+		response.Error(c, http.StatusBadRequest, message)
+		return
+	}
+
+	response.Success(c, http.StatusOK, "Product images reordered successfully", images)
+}
+
+func (h *MenuHandler) DeleteProductImage(c *gin.Context) {
+	userID, ok := getUserIDFromContext(c)
+	if !ok {
+		response.Error(c, http.StatusUnauthorized, "Unauthorized")
+		return
+	}
+
+	menuItemID, err := parsePathUint(c.Param("id"))
+	if err != nil {
+		response.Error(c, http.StatusBadRequest, "Menu item id is invalid")
+		return
+	}
+
+	imageID, err := parsePathUint(c.Param("image_id"))
+	if err != nil {
+		response.Error(c, http.StatusBadRequest, "Image id is invalid")
+		return
+	}
+
+	messageCode := h.menuService.DeleteProductImage(userID, menuItemID, imageID)
+	switch messageCode {
+	case "":
+		response.Success(c, http.StatusOK, "Product image deleted successfully", nil)
+	case "menu_item_not_found":
+		response.Error(c, http.StatusNotFound, "Menu item not found")
+	case "image_not_found":
+		response.Error(c, http.StatusNotFound, "Product image not found")
+	case "at_least_one_image_required":
+		response.Error(c, http.StatusBadRequest, "At least one image is required")
+	default:
+		response.Error(c, http.StatusInternalServerError, "Product image deletion failed")
+	}
+}
+
 func getUserIDFromContext(c *gin.Context) (uint, bool) {
 	userIDValue, exists := c.Get(commonmiddleware.UserIDKey)
 	if !exists {

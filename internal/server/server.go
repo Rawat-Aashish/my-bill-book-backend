@@ -15,6 +15,7 @@ import (
 	"my-bill-book-backend/internal/config"
 	"my-bill-book-backend/internal/handler"
 	"my-bill-book-backend/internal/service"
+	"my-bill-book-backend/internal/storage"
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
@@ -29,6 +30,7 @@ func New(cfg config.Config, db *gorm.DB) *Server {
 	router := gin.New()
 	registerMiddleware(router)
 	registerRoutes(router, cfg, db)
+	router.StaticFS(cfg.Upload.PublicURLPrefix, http.Dir(cfg.Upload.RootDirectory))
 
 	httpServer := &http.Server{
 		Addr:              fmt.Sprintf(":%s", cfg.App.Port),
@@ -75,11 +77,12 @@ func (s *Server) Shutdown() error {
 }
 
 func registerRoutes(router *gin.Engine, cfg config.Config, db *gorm.DB) {
+	storageService := storage.NewLocalStorageService(cfg.Upload)
 	healthService := service.NewHealthService(db, cfg.App)
 	healthHandler := handler.NewHealthHandler(healthService)
-	authService := service.NewAuthService(db, cfg.JWT)
+	authService := service.NewAuthService(db, cfg.JWT, storageService)
 	authHandler := handler.NewAuthHandler(authService)
-	menuService := service.NewMenuService(db)
+	menuService := service.NewMenuService(db, storageService)
 	menuHandler := handler.NewMenuHandler(menuService)
 	orderService := service.NewOrderService(db)
 	orderHandler := handler.NewOrderHandler(orderService)
@@ -97,6 +100,12 @@ func registerRoutes(router *gin.Engine, cfg config.Config, db *gorm.DB) {
 			authGroup.POST("/logout", middleware.AuthMiddleware(authService), authHandler.Logout)
 		}
 
+		businessGroup := apiV1.Group("/business")
+		businessGroup.Use(middleware.AuthMiddleware(authService))
+		{
+			businessGroup.POST("/image", authHandler.UploadBusinessImage)
+		}
+
 		menuGroup := apiV1.Group("/menu-items")
 		menuGroup.Use(middleware.AuthMiddleware(authService))
 		{
@@ -105,6 +114,10 @@ func registerRoutes(router *gin.Engine, cfg config.Config, db *gorm.DB) {
 			menuGroup.GET("/:id", menuHandler.GetMenuItem)
 			menuGroup.PATCH("/:id", menuHandler.UpdateMenuItem)
 			menuGroup.DELETE("/:id", menuHandler.DeleteMenuItem)
+			menuGroup.POST("/:id/images", menuHandler.UploadProductImages)
+			menuGroup.GET("/:id/images", menuHandler.GetProductImages)
+			menuGroup.PATCH("/:id/images/reorder", menuHandler.ReorderProductImages)
+			menuGroup.DELETE("/:id/images/:image_id", menuHandler.DeleteProductImage)
 		}
 
 		orderGroup := apiV1.Group("/orders")

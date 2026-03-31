@@ -91,3 +91,29 @@ func (h *AuthHandler) Logout(c *gin.Context) {
 
 	response.Success(c, http.StatusOK, "Logout successful", nil)
 }
+
+func (h *AuthHandler) UploadBusinessImage(c *gin.Context) {
+	userID, ok := getUserIDFromContext(c)
+	if !ok {
+		response.Error(c, http.StatusUnauthorized, "Unauthorized")
+		return
+	}
+
+	fileHeader, err := c.FormFile("image")
+	if err != nil {
+		response.Error(c, http.StatusBadRequest, "Image file is required")
+		return
+	}
+
+	user, message, serviceErr := h.authService.UploadBusinessImage(userID, fileHeader)
+	if serviceErr != nil {
+		response.Error(c, http.StatusInternalServerError, "Business image upload failed")
+		return
+	}
+	if message != "" {
+		response.Error(c, http.StatusBadRequest, message)
+		return
+	}
+
+	response.Success(c, http.StatusOK, "Business image uploaded successfully", user)
+}

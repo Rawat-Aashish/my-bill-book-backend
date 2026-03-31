@@ -19,14 +19,15 @@ type UpdateMenuItemRequest struct {
 }
 
 type MenuItemResponse struct {
-	ID               uint       `json:"id"`
-	Category         string     `json:"category"`
-	Name             string     `json:"name"`
-	ShortDescription string     `json:"short_description"`
-	Price            float64    `json:"price"`
-	Ingredients      []string   `json:"ingredients,omitempty"`
-	CreatedAt        *time.Time `json:"created_at,omitempty"`
-	UpdatedAt        *time.Time `json:"updated_at,omitempty"`
+	ID               uint                   `json:"id"`
+	Category         string                 `json:"category"`
+	Name             string                 `json:"name"`
+	ShortDescription string                 `json:"short_description"`
+	Price            float64                `json:"price"`
+	Ingredients      []string               `json:"ingredients,omitempty"`
+	Images           []ProductImageResponse `json:"images,omitempty"`
+	CreatedAt        *time.Time             `json:"created_at,omitempty"`
+	UpdatedAt        *time.Time             `json:"updated_at,omitempty"`
 }
 
 type MenuListResponse struct {
@@ -39,4 +40,16 @@ type PaginationResponse struct {
 	PageSize   int64 `json:"page_size"`
 	TotalItems int64 `json:"total_items"`
 	TotalPages int64 `json:"total_pages"`
+}
+
+type ProductImageResponse struct {
+	ID        uint       `json:"id"`
+	FileURL   string     `json:"file_url"`
+	Order     int        `json:"order"`
+	CreatedAt *time.Time `json:"created_at,omitempty"`
+	UpdatedAt *time.Time `json:"updated_at,omitempty"`
+}
+
+type ReorderProductImagesRequest struct {
+	ImageIDs []uint `json:"image_ids"`
 }
